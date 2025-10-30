@@ -9,56 +9,63 @@ import { useTelemetry } from '@client/hooks/useTelemetry';
 import { useEffect } from 'react';
 
 type MenuProps = {
-  onDraw: () => void;
-  onMyDrawings: () => void;
+  onPlay: () => void;
+  onMyGames: () => void;
   onLeaderboard: () => void;
   onHowToPlay: () => void;
   onLevelClick: () => void;
+  onCreateGame: () => void;
 };
 
 export function Menu(props: MenuProps) {
-  const { onDraw, onMyDrawings, onLeaderboard, onHowToPlay, onLevelClick } =
-    props;
+  const {
+    onPlay,
+    onMyGames,
+    onLeaderboard,
+    onHowToPlay,
+    onLevelClick,
+    onCreateGame,
+  } = props;
 
-  // Telemetry
   const { track } = useTelemetry();
   useEffect(() => {
     void track('view_menu');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [track]);
 
-  // Grab data
   const { data: userProfile } = trpc.app.user.getProfile.useQuery(undefined, {
     enabled: true,
   });
 
-  // Get progress percentage from user profile
   const progressPercentage = userProfile?.levelProgressPercentage ?? 0;
 
   return (
-    <main className="absolute inset-0 flex flex-col items-center justify-evenly min-h-screen px-4">
-      {/* Logo + Wordmark */}
+    <main className="absolute inset-0 flex flex-col items-center justify-evenly min-h-screen px-4 bg-dark-gunmetal text-platinum">
       <div className="flex flex-col items-center gap-4">
         <Logo size={64} />
-        <PixelFont scale={4}>Pixelary</PixelFont>
+        <PixelFont scale={4}>Minesweeper</PixelFont>
       </div>
 
-      {/* Featured Community Banner (if applicable) */}
-      {/* This would be shown for special events like r/place takeover */}
-
-      {/* Menu */}
       <nav className="flex flex-col gap-3 w-full max-w-3xs">
-        <Button onClick={onDraw} size="medium" telemetryEvent="click_draw">
-          Draw
+        <Button onClick={onPlay} size="medium" telemetryEvent="click_play">
+          Play
         </Button>
 
         <Button
-          onClick={onMyDrawings}
+          onClick={onCreateGame}
           size="medium"
           variant="secondary"
-          telemetryEvent="click_my_drawings"
+          telemetryEvent="click_create_game"
         >
-          My Drawings
+          Create Game
+        </Button>
+
+        <Button
+          onClick={onMyGames}
+          size="medium"
+          variant="secondary"
+          telemetryEvent="click_my_games"
+        >
+          My Games
         </Button>
 
         <Button
@@ -80,7 +87,6 @@ export function Menu(props: MenuProps) {
         </Button>
       </nav>
 
-      {/* Experience Bar - Clickable */}
       <button
         onClick={() => {
           void track('click_level_details');
@@ -95,7 +101,7 @@ export function Menu(props: MenuProps) {
             <PixelSymbol
               type="arrow-right"
               scale={2}
-              className="text-tertiary"
+              className="text-gunmetal"
             />
           </div>
         </div>

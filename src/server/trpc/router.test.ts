@@ -4,7 +4,6 @@ import { redis } from '@devvit/web/server';
 import {
   createMockDictionary,
   createMockUserProfile,
-  createMockGuessSubmitInput,
 } from '../../shared/test-utils';
 
 vi.mock('../services/dictionary', () => ({
@@ -23,31 +22,17 @@ vi.mock('../services/dictionary', () => ({
   getAllowedWords: vi.fn(async () => ['cat', 'dog', 'tree']),
 }));
 
-vi.mock('../services/slate', () => ({
-  generateSlate: vi.fn(async () => ({
-    slateId: 'slate_123',
-    candidates: [
-      { word: 'cat', dictionaryName: 'r/testsub' },
-      { word: 'dog', dictionaryName: 'r/testsub' },
-      { word: 'tree', dictionaryName: 'r/testsub' },
-    ],
+vi.mock('../services/game', () => ({
+  createGame: vi.fn(async () => ({ postId: 't3_test123' })),
+  getGame: vi.fn(async () => ({
+    grid: '[]',
+    mines: 10,
+    width: 10,
+    height: 10,
+    gameOver: false,
+    win: false,
   })),
-  trackSlateAction: vi.fn(async () => {}),
-}));
-
-vi.mock('../services/drawing', () => ({
-  createDrawing: vi.fn(async () => ({ postId: 't3_test123' })),
-  submitGuess: vi.fn(async () => ({ correct: true, points: 2 })),
-  skipDrawing: vi.fn(async () => ({ success: true })),
-  getDrawing: vi.fn(async () => ({ word: 'test', drawing: { data: 'test' } })),
-  getDrawings: vi.fn(async () => []),
-  getGuesses: vi.fn(async () => ({
-    guesses: {},
-    wordCount: 0,
-    guessCount: 0,
-    playerCount: 0,
-  })),
-  getUserDrawings: vi.fn(async () => []),
+  updateGameState: vi.fn(async () => {}),
 }));
 
 vi.mock('../services/progression', () => ({
@@ -106,7 +91,6 @@ vi.mock('@devvit/web/server', () => {
       flushdb: vi.fn(),
       zAdd: vi.fn(),
       zRem: vi.fn(),
-      // Additional methods used in tests
       zScore: vi.fn(),
       zRevRank: vi.fn(),
       zRank: vi.fn(),
@@ -139,17 +123,12 @@ describe('appRouter', () => {
     userId: 't2_user123' as `t2_${string}`,
     subredditId: 't5_testsub' as `t5_${string}`,
     postData: {
-      type: 'drawing' as const,
-      word: 'test',
-      drawing: {
-        data: 'test',
-        colors: ['#FFFFFF'] as string[],
-        bg: 0,
-        size: 16,
-      },
-      dictionary: 'main',
+      type: 'minesweeper' as const,
+      width: 10,
+      height: 10,
+      mines: 10,
+      grid: '[]',
       authorId: 't2_user123',
-      authorName: 'testuser',
     },
     reddit: {
       getPostById: vi.fn(async () => ({ setPostData: vi.fn(async () => {}) })),
@@ -181,7 +160,6 @@ describe('appRouter', () => {
 
   describe('App endpoints', () => {
     beforeEach(() => {
-      // Mock app service responses
       vi.mocked(redis.get).mockResolvedValue(
         JSON.stringify(createMockDictionary())
       );
@@ -193,14 +171,19 @@ describe('appRouter', () => {
       vi.mocked(redis.zCard).mockResolvedValue(100);
     });
 
-    it('app.dictionary.get returns dictionary', async () => {
-      const dict = await caller.app.dictionary.get();
-      expect(dict).toBeTruthy();
+    it('app.game.create works', async () => {
+      const result = await caller.app.game.create({
+        width: 10,
+        height: 10,
+        mines: 10,
+        grid: '[]',
+      });
+      expect(result).toBeTruthy();
     });
 
-    it('app.dictionary.getCandidates returns candidates', async () => {
-      const candidates = await caller.app.dictionary.getCandidates();
-      expect(candidates).toBeTruthy();
+    it('app.game.get returns game state', async () => {
+      const game = await caller.app.game.get({ postId: 't3_test123' });
+      expect(game).toBeTruthy();
     });
 
     it('app.user.getProfile returns user profile', async () => {
@@ -208,57 +191,9 @@ describe('appRouter', () => {
       expect(profile).toBeTruthy();
     });
 
-    it('app.user.getRank returns user rank', async () => {
-      const rank = await caller.app.user.getRank();
-      expect(rank).toBeTruthy();
-    });
-
     it('app.leaderboard.getTop returns leaderboard', async () => {
       const leaderboard = await caller.app.leaderboard.getTop({ limit: 10 });
       expect(leaderboard).toBeTruthy();
-    });
-
-    it('app.post.submitDrawing works', async () => {
-      const result = await caller.app.post.submitDrawing({
-        word: 'test',
-        dictionary: 'main',
-        drawing: {
-          data: 'test-data',
-          colors: ['#FFFFFF', '#000000'],
-          bg: 0,
-          size: 16,
-        },
-      });
-      expect(result).toBeTruthy();
-    });
-
-    it('app.guess.submit works', async () => {
-      const result = await caller.app.guess.submit(
-        createMockGuessSubmitInput()
-      );
-      expect(result).toBeTruthy();
-    });
-
-    it('app.guess.getStats returns guess stats', async () => {
-      const stats = await caller.app.guess.getStats({ postId: 't3_test123' });
-      expect(stats).toBeTruthy();
-    });
-  });
-
-  describe('Error handling', () => {
-    it('handles missing context gracefully', async () => {
-      const invalidCtx = { ...ctx, subredditName: null as string | null };
-      const invalidCaller = appRouter.createCaller(
-        invalidCtx as unknown as Parameters<typeof appRouter.createCaller>[0]
-      );
-
-      // Should not throw, but may return different results
-      const res = await invalidCaller.system.ping();
-      expect(res).toEqual({ ok: true });
-    });
-
-    it('validates input schemas', async () => {
-      await expect(caller.app.dictionary.add({ word: '' })).rejects.toThrow();
     });
   });
 });

@@ -1,51 +1,44 @@
 import { useState, useEffect } from 'react';
-import { Drawing } from './Drawing';
+import { GamePreview } from './GamePreview';
 import { IconButton } from './IconButton';
 import { PixelFont } from './PixelFont';
-import { DrawingData } from '../../shared/schema/drawing';
 
-interface PaginatedDrawingGridProps {
-  drawings: Array<{ postId: string; drawing: DrawingData }>;
-  onDrawingClick: (postId: string) => void;
+interface PaginatedGameGridProps {
+  games: Array<{ gameId: string }>;
+  onGameClick: (gameId: string) => void;
   isLoading?: boolean;
 }
 
-export function PaginatedDrawingGrid({
-  drawings,
-  onDrawingClick,
+export function PaginatedGameGrid({
+  games,
+  onGameClick,
   isLoading = false,
-}: PaginatedDrawingGridProps) {
+}: PaginatedGameGridProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [tilesPerRow, setTilesPerRow] = useState(3);
   const [tilesPerPage, setTilesPerPage] = useState(12);
 
-  // Calculate responsive layout
   useEffect(() => {
     const calculateLayout = () => {
       const width = window.innerWidth;
-      const padding = 32; // 16px on each side
+      const padding = 32;
       const tileSize = 87;
       const gap = 12;
 
-      // Calculate maximum tiles per row based on screen width
       const availableWidth = width - padding;
       const maxTilesPerRow = Math.floor(availableWidth / (tileSize + gap));
       setTilesPerRow(Math.max(1, maxTilesPerRow));
-
-      // Calculate tiles per page based on available space
-      // Use 4 rows as before, but allow fewer columns if needed
       setTilesPerPage(maxTilesPerRow * 4);
     };
 
     calculateLayout();
     window.addEventListener('resize', calculateLayout);
     return () => window.removeEventListener('resize', calculateLayout);
-  }, [drawings.length]);
+  }, [games.length]);
 
-  // Reset to page 1 when drawings change
   useEffect(() => {
     setCurrentPage(1);
-  }, [drawings.length]);
+  }, [games.length]);
 
   if (isLoading) {
     return (
@@ -53,36 +46,34 @@ export function PaginatedDrawingGrid({
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
-            className="w-[87px] h-[87px] bg-gray-200 animate-pulse"
+            className="w-[87px] h-[87px] bg-gunmetal animate-pulse"
           />
         ))}
       </div>
     );
   }
 
-  if (drawings.length === 0) {
-    return null; // Empty state handled by parent
+  if (games.length === 0) {
+    return null;
   }
 
-  const totalPages = Math.ceil(drawings.length / tilesPerPage);
+  const totalPages = Math.ceil(games.length / tilesPerPage);
   const startIndex = (currentPage - 1) * tilesPerPage;
-  const endIndex = Math.min(startIndex + tilesPerPage, drawings.length);
-  const currentDrawings = drawings.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + tilesPerPage, games.length);
+  const currentGames = games.slice(startIndex, endIndex);
 
   const hasNextPage = currentPage < totalPages;
   const hasPrevPage = currentPage > 1;
 
-  // Calculate actual columns needed for current page
-  const actualColumns = Math.min(tilesPerRow, currentDrawings.length);
-  const actualRows = Math.ceil(currentDrawings.length / tilesPerRow);
+  const actualColumns = Math.min(tilesPerRow, currentGames.length);
+  const actualRows = Math.ceil(currentGames.length / tilesPerRow);
 
   return (
     <div className="flex flex-col h-full">
-      {/* Drawing Tiles */}
       <div
         className="flex-1 flex flex-col gap-3 justify-center items-center"
         style={{
-          minHeight: `${actualRows * (87 + 12) - 12}px`, // Account for gaps
+          minHeight: `${actualRows * (87 + 12) - 12}px`,
         }}
       >
         <div
@@ -92,18 +83,16 @@ export function PaginatedDrawingGrid({
             gridTemplateRows: `repeat(${actualRows}, 87px)`,
           }}
         >
-          {currentDrawings.map((drawing) => (
-            <Drawing
-              key={drawing.postId}
-              data={drawing.drawing}
+          {currentGames.map((game) => (
+            <GamePreview
+              key={game.gameId}
               size={87}
-              onClick={() => onDrawingClick(drawing.postId)}
+              onClick={() => onGameClick(game.gameId)}
             />
           ))}
         </div>
       </div>
 
-      {/* Pagination Controls */}
       <div className="shrink-0 w-full flex items-center justify-between mt-4">
         {hasPrevPage ? (
           <IconButton

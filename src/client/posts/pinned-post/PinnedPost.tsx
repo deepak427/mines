@@ -1,38 +1,39 @@
 import { useState } from 'react';
-import { DrawingEditor } from '../../components/Editor/Editor';
-import { MyDrawings } from './_components/MyDrawings';
+import { Game } from '../../components/Game';
+import { MyGames } from './_components/MyGames';
 import { Leaderboard } from './_components/Leaderboard';
 import { MyRewards } from './_components/MyRewards';
 import { LevelDetails } from './_components/LevelDetails';
 import { Menu } from './_components/Menu';
 import { trpc } from '../../trpc/client';
+import { MineSetter } from '../../components/MineSetter';
 
 type Page =
   | 'menu'
-  | 'drawing'
-  | 'my-drawings'
+  | 'game'
+  | 'my-games'
   | 'leaderboard'
   | 'my-rewards'
-  | 'level-details';
+  | 'level-details'
+  | 'create-game';
 
 export function PinnedPost() {
   const [page, setPage] = useState<Page>('menu');
+  const [activePostId, setActivePostId] = useState<string>('');
 
-  // Prefetch drawings optimistically for maximum performance
-  trpc.app.user.getDrawings.useQuery(
+  trpc.app.user.getGames.useQuery(
     { limit: 20 },
     {
-      staleTime: 60000, // Cache for 1 minute
-      refetchOnWindowFocus: false, // Don't refetch on window focus
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
     }
   );
 
-  // Prefetch leaderboard data for instant loading
   trpc.app.leaderboard.getTop.useQuery(
     { limit: 10 },
     {
-      staleTime: 60000, // Cache for 1 minute
-      refetchOnWindowFocus: false, // Don't refetch on window focus
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
     }
   );
 
@@ -40,7 +41,10 @@ export function PinnedPost() {
     setPage('menu');
   }
 
-  function goToPage(page: Page) {
+  function goToPage(page: Page, postId?: string) {
+    if (postId) {
+      setActivePostId(postId);
+    }
     setPage(page);
   }
 
@@ -48,23 +52,31 @@ export function PinnedPost() {
     case 'menu':
       return (
         <Menu
-          onDraw={() => goToPage('drawing')}
-          onMyDrawings={() => goToPage('my-drawings')}
+          onPlay={() => goToPage('game')}
+          onMyGames={() => goToPage('my-games')}
           onLeaderboard={() => goToPage('leaderboard')}
           onHowToPlay={() => goToPage('my-rewards')}
           onLevelClick={() => goToPage('level-details')}
+          onCreateGame={() => goToPage('create-game')}
         />
       );
-    case 'drawing':
-      return <DrawingEditor onClose={handleClose} />;
-    case 'my-drawings':
-      return <MyDrawings onClose={handleClose} />;
+    case 'game':
+      return <Game postId={activePostId} />;
+    case 'my-games':
+      return (
+        <MyGames
+          onClose={handleClose}
+          onGameClick={(postId) => goToPage('game', postId)}
+        />
+      );
     case 'leaderboard':
       return <Leaderboard onClose={handleClose} />;
     case 'my-rewards':
       return <MyRewards onClose={handleClose} />;
     case 'level-details':
       return <LevelDetails onClose={handleClose} />;
+    case 'create-game':
+      return <MineSetter width={10} height={10} />;
     default:
       return null;
   }

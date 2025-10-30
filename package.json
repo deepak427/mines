@@ -10,7 +10,7 @@
     "check": "npm run type-check && npm run lint && npm run prettier && npm test",
     "deploy": "npm run build && devvit upload && devvit publish",
     "dev": "concurrently -k -p \"[{name}]\" -n \"CLIENT,SERVER,DEVVIT\" -c \"blue,green,magenta\" \"npm run dev:client\" \"npm run dev:server\" \"npm run dev:devvit\"",
-    "dev:client": "cd src/client && vite build --watch",
+    "dev:client": "cd src/client && vite",
     "dev:devvit": "devvit playtest",
     "dev:server": "cd src/server && vite build --watch",
     "format": "prettier-package-json --write ./package.json && prettier --write .",

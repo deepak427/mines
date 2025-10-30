@@ -7,6 +7,11 @@ import { context, PostData } from '@devvit/web/client';
  * @returns The post data, properly extracted for the current platform
  */
 export function getPostData<T extends PostData>(): T | undefined {
+  if (import.meta.env.DEV) {
+    context.userId = 't2_user123';
+    return { type: 'pinned' } as T;
+  }
+
   const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
 
   if (isIos) {

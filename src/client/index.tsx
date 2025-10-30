@@ -1,9 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { DrawingPost } from './posts/drawing-post/DrawingPost';
 import { PinnedPost } from './posts/pinned-post/PinnedPost';
-import { CollectionPost } from './posts/collection-post/CollectionPost';
-import { TournamentPost } from './posts/tournament-post/TournamentPost';
 import { trpc } from './trpc/client';
 import { httpBatchLink } from '@trpc/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -15,6 +12,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { TelemetryProvider } from './hooks/useTelemetry';
 import { PixelFont } from './components/PixelFont';
 import { LevelUpManager } from './components/LevelUpManager';
+import { Game } from './components/Game';
 
 const queryClient = new QueryClient();
 const trpcClient = trpc.createClient({
@@ -37,7 +35,6 @@ const Providers = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-// Global error handler
 window.addEventListener('error', (event) => {
   console.error('Global error caught:', {
     message: event.message,
@@ -57,16 +54,13 @@ window.addEventListener('unhandledrejection', (event) => {
 
 const App = () => {
   const postData = getPostData();
+  console.log('postData', postData);
 
   switch (postData?.type) {
-    case 'drawing':
-      return <DrawingPost />;
     case 'pinned':
       return <PinnedPost />;
-    case 'collection':
-      return <CollectionPost />;
-    case 'tournament':
-      return <TournamentPost />;
+    case 'minesweeper':
+      return <Game width={10} height={10} mines={10} />;
     default:
       return (
         <div className="flex items-center justify-center h-full w-full">
@@ -81,7 +75,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <Providers>
       <ErrorBoundary
         onError={(_error, _errorInfo) => {
-          // Error boundary caught error
         }}
       >
         <Background />

@@ -3,31 +3,6 @@ import type { Context } from './context';
 import { z } from 'zod';
 import type { T3, T1 } from '@devvit/shared-types/tid.js';
 import { assertT3 } from '@devvit/shared-types/tid.js';
-import { redis } from '@devvit/web/server';
-import { REDIS_KEYS } from '../services/redis';
-import {
-  getWords,
-  addWord,
-  removeWord,
-  getBannedWords,
-} from '../services/dictionary';
-import {
-  generateSlate,
-  handleSlateEvent,
-  getCurrentTimestamp,
-  type SlateId,
-} from '../services/slate';
-import {
-  createDrawing,
-  submitGuess,
-  skipDrawing,
-  getDrawing,
-  getDrawings,
-  getGuesses,
-  getUserDrawingsWithData,
-  getUserDrawingStatus,
-  isAuthorFirstView,
-} from '../services/drawing';
 import {
   getLeaderboard,
   getScore,
@@ -38,7 +13,11 @@ import {
   claimLevelUp,
 } from '../services/progression';
 import { isAdmin, isModerator } from '../services/redis';
-import { DrawingDataSchema } from '../../shared/schema/pixelary';
+import {
+  createGame,
+  getGame,
+  updateGameState,
+} from '../services/game';
 import { trackEventFromContext } from '../services/telemetry';
 import type { TelemetryEventType } from '../../shared/types';
 
@@ -49,136 +28,26 @@ export const appRouter = t.router({
     ping: t.procedure.query(() => ({ ok: true }) as const),
   }),
 
-  // Pixelary-specific endpoints
   app: t.router({
-    // System endpoints
-    system: t.router({
-      initialize: t.procedure.mutation(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-
-        // Import initialization functions
-        const { initDictionary } = await import('../services/dictionary');
-        const { initFlairTemplates } = await import('../core/flair');
-        const { initSlateBandit } = await import('../services/slate');
-
-        // Run initialization
-        await initDictionary();
-        await initFlairTemplates();
-        await initSlateBandit();
-
-        return { success: true, message: 'Pixelary initialized successfully' };
-      }),
-
-      status: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-
-        // Check if dictionary is initialized
-        const wordsResult = await getWords(ctx.subredditName, 0, 1);
-        const isInitialized = wordsResult.total > 0;
-
-        return {
-          initialized: isInitialized,
-          wordCount: wordsResult.total,
-          subreddit: ctx.subredditName,
-        };
-      }),
-    }),
-
-    // Dictionary endpoints
-    dictionary: t.router({
-      get: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-        const result = await getWords(ctx.subredditName, 0, 10000);
-        return result.words;
-      }),
-
-      add: t.procedure
-        .input(z.object({ word: z.string().min(1).max(50) }))
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.subredditName) throw new Error('Subreddit not found');
-          const success = await addWord(input.word);
-          if (!success) {
-            throw new Error('Failed to add word or word already exists');
-          }
-          return { success: true };
-        }),
-
-      remove: t.procedure
-        .input(z.object({ word: z.string().min(1).max(50) }))
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.subredditName) throw new Error('Subreddit not found');
-          const success = await removeWord(input.word);
-          if (!success) {
-            throw new Error('Failed to remove word or word not found');
-          }
-          return { success: true };
-        }),
-
-      getBanned: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-        const result = await getBannedWords(0, 10000);
-        return result.words;
-      }),
-
-      getCandidates: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-
-        const result = await generateSlate();
-        return result;
-      }),
-    }),
-
-    // Post endpoints
-    post: t.router({
-      getDrawing: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .query(async ({ input }) => {
-          assertT3(input.postId);
-          const postId = input.postId;
-          return await getDrawing(postId);
-        }),
-
-      getDrawings: t.procedure
-        .input(z.object({ postIds: z.array(z.string()) }))
-        .query(async ({ input }) => {
-          input.postIds.forEach(assertT3);
-          const postIds = input.postIds as T3[];
-          return await getDrawings(postIds);
-        }),
-
-      getCollection: t.procedure
-        .input(z.object({ collectionId: z.string() }))
-        .query(async ({ input }) => {
-          const { getCollectionData } = await import(
-            '../services/collection-post'
-          );
-          return await getCollectionData(input.collectionId);
-        }),
-
-      submitDrawing: t.procedure
+    game: t.router({
+      create: t.procedure
         .input(
           z.object({
-            word: z.string(),
-            dictionary: z.string(),
-            drawing: DrawingDataSchema,
-            imageData: z.string().optional(),
+            width: z.number().int().min(1).max(100),
+            height: z.number().int().min(1).max(100),
+            mines: z.number().int().min(1),
+            grid: z.string(),
           })
         )
         .mutation(async ({ ctx, input }) => {
           if (!ctx.userId || !ctx.username) {
             throw new Error('Must be logged in');
           }
-          if (!ctx.subredditId) {
-            throw new Error('Subreddit not found');
-          }
 
-          const post = await createDrawing({
-            word: input.word,
-            dictionary: input.dictionary,
-            drawing: input.drawing,
-            authorName: ctx.username,
+          const post = await createGame({
+            ...input,
             authorId: ctx.userId,
-            ...(input.imageData && { imageData: input.imageData }),
+            authorName: ctx.username,
           });
 
           return {
@@ -188,113 +57,32 @@ export const appRouter = t.router({
           };
         }),
 
-      revealGuess: t.procedure
-        .input(
-          z.object({
-            postId: z.string(),
-            guess: z.string(),
-          })
-        )
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-
-          // Check if user is admin or moderator
-          const userIsAdmin = await isAdmin(ctx.userId);
-          const userIsModerator = ctx.subredditName
-            ? await isModerator(ctx.userId, ctx.subredditName)
-            : false;
-
-          if (!userIsAdmin && !userIsModerator) {
-            // Silently ignore the request for non-privileged users
-            return { success: false, revealed: false };
-          }
-
-          // Get all guesses for this post to find the original word
-          const { obfuscateString } = await import('../../shared/utils/string');
-
-          // Get the raw guesses (before obfuscation)
-          const rawGuesses = await redis.zRange(
-            REDIS_KEYS.drawingGuesses(input.postId as T3),
-            0,
-            -1,
-            { reverse: true, by: 'rank' }
-          );
-
-          // Find the original word that matches the obfuscated input
-          let originalWord = input.guess;
-          for (const guess of rawGuesses) {
-            if (obfuscateString(guess.member) === input.guess) {
-              originalWord = guess.member;
-              break;
-            }
-          }
-
-          // Return the original word for privileged users
-          return {
-            success: true,
-            revealed: true,
-            guess: originalWord,
-          };
-        }),
-
-      isAuthorFirstView: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) {
-            throw new Error('Must be logged in');
-          }
-
-          assertT3(input.postId);
-          const firstView = await isAuthorFirstView(input.postId as T3);
-
-          return { firstView };
-        }),
-    }),
-
-    // Guess endpoints
-    guess: t.router({
-      submit: t.procedure
-        .input(
-          z.object({
-            postId: z.string(),
-            guess: z.string(),
-          })
-        )
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-          assertT3(input.postId);
-          const postId = input.postId;
-
-          const result = await submitGuess({
-            postId,
-            userId: ctx.userId,
-            guess: input.guess,
-          });
-
-          return result;
-        }),
-
-      getStats: t.procedure
+      get: t.procedure
         .input(z.object({ postId: z.string() }))
         .query(async ({ input }) => {
           assertT3(input.postId);
-          const postId = input.postId;
-          const result = await getGuesses(postId);
-          return result;
+          return await getGame(input.postId);
         }),
 
-      skip: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in to skip post');
+      update: t.procedure
+        .input(
+          z.object({
+            postId: z.string(),
+            grid: z.string(),
+            gameOver: z.boolean(),
+            win: z.boolean(),
+          })
+        )
+        .mutation(async ({ input }) => {
           assertT3(input.postId);
-          const postId = input.postId;
-          await skipDrawing(postId, ctx.userId);
+          await updateGameState(input.postId, {
+            grid: input.grid,
+            gameOver: input.gameOver,
+            win: input.win,
+          });
           return { success: true };
         }),
     }),
-
-    // User endpoints
     user: t.router({
       getProfile: t.procedure
         .input(z.object({ postId: z.string() }).optional())
@@ -304,23 +92,8 @@ export const appRouter = t.router({
           const score = await getScore(ctx.userId);
           const [rank, level] = await Promise.all([
             getRank(ctx.userId),
-            getUserLevel(score), // Use cached score
+            getUserLevel(score),
           ]);
-
-          // Get drawing-specific status if postId is provided
-          let drawingStatus = { solved: false, skipped: false, guessCount: 0 };
-          if (input?.postId) {
-            try {
-              assertT3(input.postId);
-              drawingStatus = await getUserDrawingStatus(
-                input.postId,
-                ctx.userId
-              );
-            } catch (error) {
-              // If post doesn't exist or other error, use defaults
-              console.warn('Failed to get drawing status:', error);
-            }
-          }
 
           return {
             username: ctx.username ?? '',
@@ -330,85 +103,22 @@ export const appRouter = t.router({
             levelName: level.name,
             levelProgressPercentage: getLevelProgressPercentage(score),
             rank,
-            solved: drawingStatus.solved,
-            skipped: drawingStatus.skipped,
-            guessCount: drawingStatus.guessCount,
+            solved: false,
+            skipped: false,
+            guessCount: 0,
           };
         }),
 
-      getDrawings: t.procedure
+      getGames: t.procedure
         .input(
           z.object({ limit: z.number().int().min(1).max(100).default(20) })
         )
         .query(async ({ ctx, input }) => {
           if (!ctx.userId) throw new Error('Must be logged in');
-          return await getUserDrawingsWithData(ctx.userId, input.limit);
-        }),
-
-      getRank: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId) throw new Error('Must be logged in');
-
-        const [score, rank] = await Promise.all([
-          getScore(ctx.userId),
-          getRank(ctx.userId),
-        ]);
-
-        return {
-          rank,
-          score,
-          username: ctx.username ?? '',
-        };
-      }),
-
-      getLevel: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId) return { level: 1 };
-        const score = await getScore(ctx.userId);
-        const level = getUserLevel(score);
-        return { level: level.rank };
-      }),
-
-      isModerator: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId || !ctx.subredditName) {
-          return false;
-        }
-
-        return await isModerator(ctx.userId, ctx.subredditName);
-      }),
-
-      isModeratorOrAdmin: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId) {
-          return false;
-        }
-
-        // Check if user is admin first
-        const userIsAdmin = await isAdmin(ctx.userId);
-        if (userIsAdmin) {
-          return true;
-        }
-
-        // Check if user is moderator
-        if (!ctx.subredditName) {
-          return false;
-        }
-
-        return await isModerator(ctx.userId, ctx.subredditName);
-      }),
-
-      getUnclaimedLevelUp: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId) return null;
-        return await getUnclaimedLevelUp(ctx.userId);
-      }),
-
-      claimLevelUp: t.procedure
-        .input(z.object({ level: z.number().int() }))
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-          await claimLevelUp(ctx.userId, input.level);
-          return { success: true };
+          // This should be replaced with a proper implementation to get user games
+          return [];
         }),
     }),
-
-    // Leaderboard endpoints
     leaderboard: t.router({
       getTop: t.procedure
         .input(
@@ -424,82 +134,7 @@ export const appRouter = t.router({
           });
           return result.entries;
         }),
-
-      getUserRank: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.userId) {
-          return { rank: -1, score: 0, username: '', userId: '' };
-        }
-        const [userRank, score] = await Promise.all([
-          getRank(ctx.userId),
-          getScore(ctx.userId),
-        ]);
-        return {
-          rank: userRank,
-          score,
-          username: ctx.username ?? '',
-          userId: ctx.userId,
-        };
-      }),
     }),
-
-    // Slate endpoints
-    slate: t.router({
-      trackAction: t.procedure
-        .input(
-          z.object({
-            slateId: z.string(),
-            action: z.enum([
-              'slate_served',
-              'slate_picked',
-              'slate_posted',
-            ] as const),
-            word: z.string().optional(),
-            metadata: z.record(z.union([z.string(), z.number()])).optional(),
-          })
-        )
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.subredditName) {
-            throw new Error('Subreddit not found');
-          }
-
-          // Map action names to slate event types
-          const timestamp = getCurrentTimestamp();
-
-          if (input.action === 'slate_served') {
-            await handleSlateEvent({
-              slateId: input.slateId as SlateId,
-              name: 'slate_served',
-              timestamp,
-            });
-          } else if (input.action === 'slate_picked') {
-            if (!input.word) {
-              return { ok: true };
-            }
-            await handleSlateEvent({
-              slateId: input.slateId as SlateId,
-              name: 'slate_picked',
-              timestamp,
-              word: input.word,
-              position: (input.metadata?.position as number) ?? 0,
-            });
-          } else if (input.action === 'slate_posted') {
-            if (!input.word || !ctx.postId) {
-              return { ok: true };
-            }
-            await handleSlateEvent({
-              slateId: input.slateId as SlateId,
-              name: 'slate_posted',
-              word: input.word,
-              postId: ctx.postId,
-            });
-          }
-          // All other events should be handled by telemetry.ts instead
-
-          return { ok: true };
-        }),
-    }),
-
-    // Telemetry endpoints
     telemetry: t.router({
       track: t.procedure
         .input(
@@ -515,7 +150,6 @@ export const appRouter = t.router({
         )
         .mutation(async ({ ctx, input }) => {
           try {
-            // Fire-and-forget telemetry tracking with automatic post type detection
             const metadata = 'metadata' in input ? input.metadata : {};
             await trackEventFromContext(
               input.eventType as TelemetryEventType,
@@ -523,194 +157,9 @@ export const appRouter = t.router({
               metadata
             );
           } catch (error) {
-            // Silently ignore errors - telemetry should never break the app
+            // Silently ignore errors
           }
-
           return { ok: true };
-        }),
-    }),
-
-    // Tournament endpoints
-    tournament: t.router({
-      getTournament: t.procedure.query(async ({ ctx }) => {
-        if (!ctx.subredditName) throw new Error('Subreddit not found');
-
-        // Get tournament info from current post context
-        if (!ctx.postId || ctx.postData?.type !== 'tournament') {
-          throw new Error('Not on a tournament post');
-        }
-
-        const tournamentPostData = ctx.postData as {
-          type: 'tournament';
-          word: string;
-          dictionary: string;
-        };
-
-        return {
-          word: tournamentPostData.word,
-          postId: ctx.postId,
-        };
-      }),
-
-      submitDrawing: t.procedure
-        .input(
-          z.object({
-            postId: z.string(),
-            drawing: DrawingDataSchema,
-            imageData: z.string(),
-          })
-        )
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-
-          const { submitTournamentEntry } = await import(
-            '../services/tournament-post'
-          );
-
-          assertT3(input.postId);
-          const commentId = await submitTournamentEntry(
-            input.drawing,
-            input.imageData,
-            input.postId
-          );
-
-          return { success: true, commentId };
-        }),
-
-      getSubmissions: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .query(async ({ input }) => {
-          assertT3(input.postId);
-          const { getTournamentEntries } = await import(
-            '../services/tournament-post'
-          );
-          return await getTournamentEntries(input.postId);
-        }),
-
-      getRandomPair: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .query(async ({ input }) => {
-          assertT3(input.postId);
-          const { getRandomPair } = await import('../services/tournament-post');
-          return await getRandomPair(input.postId);
-        }),
-
-      getDrawingPairs: t.procedure
-        .input(
-          z.object({
-            postId: z.string(),
-            count: z.number().int().min(1).max(20).default(5),
-          })
-        )
-        .query(async ({ input }) => {
-          assertT3(input.postId);
-          const { getDrawingPairs } = await import(
-            '../services/tournament-post'
-          );
-          return await getDrawingPairs(input.postId, input.count);
-        }),
-
-      submitVote: t.procedure
-        .input(
-          z.object({
-            postId: z.string(),
-            winnerCommentId: z.string(),
-            loserCommentId: z.string(),
-          })
-        )
-        .mutation(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-
-          const winnerId = input.winnerCommentId as T1;
-          const loserId = input.loserCommentId as T1;
-
-          const { tournamentVote } = await import(
-            '../services/tournament-post'
-          );
-          // Context is used inside the function
-          await tournamentVote(winnerId, loserId);
-
-          return { success: true };
-        }),
-
-      getStats: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .query(async ({ input }) => {
-          assertT3(input.postId);
-          const { getTournament } = await import('../services/tournament-post');
-          return await getTournament(input.postId);
-        }),
-
-      getCommentDrawing: t.procedure
-        .input(z.object({ commentId: z.string() }))
-        .query(async ({ input }) => {
-          const { getTournamentEntry } = await import(
-            '../services/tournament-post'
-          );
-          return await getTournamentEntry(input.commentId as T1);
-        }),
-
-      getSubmissionsWithDrawings: t.procedure
-        .input(z.object({ postId: z.string() }))
-        .query(async ({ ctx, input }) => {
-          if (!ctx.userId) throw new Error('Must be logged in');
-
-          assertT3(input.postId);
-          const { getTournamentEntry } = await import(
-            '../services/tournament-post'
-          );
-          const { redis } = await import('@devvit/web/server');
-          const { REDIS_KEYS, getUsername } = await import('../services/redis');
-
-          // Get all submissions ordered by Elo rating (highest first)
-          const queryKey = REDIS_KEYS.tournamentEntries(input.postId);
-
-          const rankedSubmissions = await redis.zRange(queryKey, 0, -1, {
-            reverse: true,
-            by: 'rank',
-          });
-
-          if (rankedSubmissions.length === 0) {
-            return [];
-          }
-
-          const results = [];
-          for (const item of rankedSubmissions) {
-            const commentId = item.member as T1;
-            const drawingData = await getTournamentEntry(commentId);
-
-            if (!drawingData) {
-              continue;
-            }
-
-            // Resolve username
-            const username = await getUsername(drawingData.userId);
-
-            // Item.score is the Elo rating
-            results.push({
-              commentId,
-              drawing: drawingData.drawing,
-              userId: drawingData.userId,
-              username,
-              postId: drawingData.postId,
-              score: item.score,
-              rating: item.score,
-              votes: drawingData.votes,
-              views: drawingData.views,
-            });
-          }
-
-          return results;
-        }),
-
-      incrementViews: t.procedure
-        .input(z.object({ commentId: z.string() }))
-        .mutation(async ({ input }) => {
-          const { incrementEntryViews } = await import(
-            '../services/tournament-post'
-          );
-          await incrementEntryViews(input.commentId as T1);
-          return { success: true };
         }),
     }),
   }),
